@@ -141,12 +141,21 @@ jobs:
       - name: Publish .repo file to Pages
         run: |
           set -euo pipefail
-          # Replace placeholder with actual Pages URL
-          PAGES_HOST="${{ github.repository_owner }}.github.io"
-          REPO_NAME="$(echo "${{ github.repository }}" | cut -d/ -f2)"
-          BASEURL="https://${PAGES_HOST}/${REPO_NAME}"
+          # Derive Pages URL from actual Pages html_url (handles custom domains like odyssey4.me)
+          # Fallback to <owner>.github.io/<repo> if API not yet available
+          PAGES_URL=$(gh api repos/${{ github.repository }}/pages --jq '.html_url' 2>/dev/null || echo "")
+          if [ -n "$PAGES_URL" ]; then
+            BASEURL=$(echo "$PAGES_URL" | sed 's|http://|https://|' | sed 's|/$||')
+          else
+            PAGES_HOST="${{ github.repository_owner }}.github.io"
+            REPO_NAME="$(echo "${{ github.repository }}" | cut -d/ -f2)"
+            BASEURL="https://${PAGES_HOST}/${REPO_NAME}"
+          fi
           echo "Pages baseurl: $BASEURL"
           sed "s|https://REPLACE_ME.github.io/opencode-dnf|${BASEURL}|g" opencode.repo > _site/opencode.repo
+          # Also ensure final .repo baseurl matches actual custom domain
+        env:
+          GH_TOKEN: ${{ github.token }}
           cp README.md _site/ 2>/dev/null || true
           # Also generate per-arch index for browsing
           cat > _site/index.html <<HTML
@@ -171,6 +180,8 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # Only deploy from main, not from PR branches
+    if: github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

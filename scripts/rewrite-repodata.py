@@ -73,9 +73,27 @@ def rewrite_primary(repo_dir: Path, upstream_map: dict):
     if not primary_path.exists():
         raise SystemExit(f"primary not found: {primary_path}")
 
-    # Decompress, parse, rewrite location href
-    with gzip.open(primary_path, "rt", encoding="utf-8") as f:
-        xml_text = f.read()
+    # Decompress, parse, rewrite location href (handle gzip or zstd)
+    raw = primary_path.read_bytes()
+    try:
+        import gzip as _gz
+
+        xml_text = _gz.decompress(raw).decode("utf-8")
+        is_gz = True
+        is_zstd = False
+    except Exception:
+        try:
+            import subprocess, tempfile
+
+            # Try zstd decompress (createrepo_c >= 1.0 defaults to zstd)
+            result = subprocess.run(
+                ["zstd", "-dc", str(primary_path)], capture_output=True, check=True
+            )
+            xml_text = result.stdout.decode("utf-8")
+            is_gz = False
+            is_zstd = True
+        except Exception as e:
+            raise SystemExit(f"cannot decompress {primary_path}: {e}") from e
 
     # Parse with namespace
     # We use ET but need to preserve structure; simplest is string replace
@@ -112,10 +130,23 @@ def rewrite_primary(repo_dir: Path, upstream_map: dict):
                                 loc.set("href", upstream_map[basename])
                                 changed += 1
 
-    # Write back recompressed
+    # Write back recompressed preserving original compression
     new_xml = ET.tostring(root_primary, encoding="utf-8", xml_declaration=True)
-    with gzip.open(primary_path, "wb") as out:
-        out.write(new_xml)
+    if is_gz:
+        with gzip.open(primary_path, "wb") as out:
+            out.write(new_xml)
+    elif is_zstd:
+        import subprocess
+
+        proc = subprocess.run(
+            ["zstd", "-c", "-19", "-q"],
+            input=new_xml,
+            capture_output=True,
+            check=True,
+        )
+        primary_path.write_bytes(proc.stdout)
+    else:
+        primary_path.write_bytes(new_xml)
 
     print(f"rewrote {changed} location hrefs in {primary_path}")
 

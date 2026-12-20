@@ -131,6 +131,8 @@ def rewrite_primary(repo_dir: Path, upstream_map: dict):
                                 changed += 1
 
     # Write back recompressed preserving original compression
+    ET.register_namespace("", "http://linux.duke.edu/metadata/common")
+    ET.register_namespace("rpm", "http://linux.duke.edu/metadata/rpm")
     new_xml = ET.tostring(root_primary, encoding="utf-8", xml_declaration=True)
     if is_gz:
         with gzip.open(primary_path, "wb") as out:
@@ -151,6 +153,8 @@ def rewrite_primary(repo_dir: Path, upstream_map: dict):
     print(f"rewrote {changed} location hrefs in {primary_path}")
 
     # Recompute repomd.xml entries for the changed file
+    ET.register_namespace("", REPO_NS)
+    ET.register_namespace("rpm", "http://linux.duke.edu/metadata/rpm")
     repomd_tree = ET.parse(repomd)
     repomd_root = repomd_tree.getroot()
     for data in repomd_root.findall(f"{{{REPO_NS}}}data"):

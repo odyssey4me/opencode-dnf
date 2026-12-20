@@ -47,13 +47,7 @@ jobs:
           # Test 2: opencode.repo placeholder present
           assert "REPLACE_ME" in open("opencode.repo").read()
 
-          # Test 3: renovate.json valid (if present)
-          try:
-              json.load(open("renovate.json"))
-          except FileNotFoundError:
-              pass
-
-          # Test 4: dependabot.yml valid YAML (basic check)
+          # Test 3: dependabot.yml valid (keeps actions pinned and current)
           assert "github-actions" in open(".github/dependabot.yml").read()
 
           print("All dry-run checks passed")

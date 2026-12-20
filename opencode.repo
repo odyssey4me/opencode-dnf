@@ -1,0 +1,14 @@
+[opencode]
+name=OpenCode Desktop (GitHub Pages mirror of upstream releases)
+baseurl=https://REPLACE_ME.github.io/opencode-dnf/fedora/$releasever/$basearch
+enabled=1
+gpgcheck=0
+repo_gpgcheck=0
+metadata_expire=6h
+skip_if_unavailable=1
+
+[opencode-source]
+name=OpenCode Desktop Source
+baseurl=https://REPLACE_ME.github.io/opencode-dnf/fedora/$releasever/SRPMS
+enabled=0
+gpgcheck=0

@@ -60,26 +60,30 @@ jobs:
           echo "Tags:"
           cat _work/tags.txt
 
-          # Compare with last deployed tags (published on Pages as tags.txt)
-          # If no change, we skip the rest of the build to avoid daily no-op deploys
-          PAGES_URL=$(gh api repos/${{ github.repository }}/pages --jq '.html_url' 2>/dev/null || echo "")
-          if [ -n "$PAGES_URL" ]; then
-            BASEURL=$(echo "$PAGES_URL" | sed 's|http://|https://|' | sed 's|/$||')
-            PREV_TAGS_URL="${BASEURL}/tags.txt"
-            echo "Checking previous tags at $PREV_TAGS_URL"
-            if curl -sfL "$PREV_TAGS_URL" -o _prev_tags.txt 2>/dev/null; then
-              echo "Previous tags:"
-              cat _prev_tags.txt
-              if cmp -s _work/tags.txt _prev_tags.txt; then
-                echo "No new releases — skipping build"
-                echo "no_change=true" >> $GITHUB_OUTPUT
-                exit 0
+          # Only skip on scheduled runs when upstream hasn't changed.
+          # Pushes (repo changes) always publish, even if upstream tags are unchanged.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            PAGES_URL=$(gh api "repos/${{ github.repository }}/pages" --jq '.html_url' 2>/dev/null || echo "")
+            if [ -n "$PAGES_URL" ]; then
+              BASEURL=$(echo "$PAGES_URL" | sed 's|http://|https://|' | sed 's|/$||')
+              PREV_TAGS_URL="${BASEURL}/tags.txt"
+              echo "Checking previous tags at $PREV_TAGS_URL"
+              if curl -sfL "$PREV_TAGS_URL" -o _prev_tags.txt 2>/dev/null; then
+                echo "Previous tags:"
+                cat _prev_tags.txt
+                if cmp -s _work/tags.txt _prev_tags.txt; then
+                  echo "No new releases — skipping build (scheduled run)"
+                  echo "no_change=true" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              else
+                echo "No previous tags.txt (first deploy or Pages not ready)"
               fi
-            else
-              echo "No previous tags.txt (first deploy or Pages not ready)"
             fi
+          else
+            echo "Event is ${{ github.event_name }} — always publishing (repo change or manual dispatch)"
           fi
-          echo "no_change=false" >> $GITHUB_OUTPUT
+          echo "no_change=false" >> "$GITHUB_OUTPUT"
 
           # Build upstream map for rewriting: local basename -> absolute URL
           echo '{}' > _work/upstream-map-x86_64.json

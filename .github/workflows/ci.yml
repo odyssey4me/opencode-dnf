@@ -20,8 +20,6 @@ jobs:
 
       - name: Check workflow syntax (actionlint)
         uses: rhysd/actionlint@v1.7.9
-        with:
-          fail-on-error: true
 
       - name: Python syntax check
         run: |

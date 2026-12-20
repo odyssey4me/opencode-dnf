@@ -153,15 +153,11 @@ jobs:
           fi
           echo "Pages baseurl: $BASEURL"
           sed "s|https://REPLACE_ME.github.io/opencode-dnf|${BASEURL}|g" opencode.repo > _site/opencode.repo
-          # Also ensure final .repo baseurl matches actual custom domain
-        env:
-          GH_TOKEN: ${{ github.token }}
           cp README.md _site/ 2>/dev/null || true
-          # Also generate per-arch index for browsing
           cat > _site/index.html <<HTML
           <html><body>
           <h1>opencode DNF repo</h1>
-          <p>Base URL: ${BASEURL}/fedora/\$releasever/\$basearch</p>
+          <p>Base URL: \${BASEURL}/fedora/\$releasever/\$basearch</p>
           <ul>
             <li><a href="opencode.repo">opencode.repo</a></li>
             <li><a href="fedora/45/x86_64/repodata/repomd.xml">fedora/45/x86_64/repodata/repomd.xml</a></li>
@@ -171,6 +167,8 @@ jobs:
           HTML
           echo "Pages site:"
           find _site -type f | sort
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

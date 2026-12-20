@@ -15,6 +15,9 @@ permissions:
   pages: write
   id-token: write
 
+# Only run when upstream actually has new releases — fetch + compare tags
+# before building to avoid daily no-op deploys
+
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -28,6 +31,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      no_change: ${{ steps.fetch.outputs.no_change }}
     steps:
       - name: Checkout Pages repo
         uses: actions/checkout@v4
@@ -54,6 +59,27 @@ jobs:
             --jq '.[] | "\(.tag_name) \(.published_at)"' | tee _work/tags.txt
           echo "Tags:"
           cat _work/tags.txt
+
+          # Compare with last deployed tags (published on Pages as tags.txt)
+          # If no change, we skip the rest of the build to avoid daily no-op deploys
+          PAGES_URL=$(gh api repos/${{ github.repository }}/pages --jq '.html_url' 2>/dev/null || echo "")
+          if [ -n "$PAGES_URL" ]; then
+            BASEURL=$(echo "$PAGES_URL" | sed 's|http://|https://|' | sed 's|/$||')
+            PREV_TAGS_URL="${BASEURL}/tags.txt"
+            echo "Checking previous tags at $PREV_TAGS_URL"
+            if curl -sfL "$PREV_TAGS_URL" -o _prev_tags.txt 2>/dev/null; then
+              echo "Previous tags:"
+              cat _prev_tags.txt
+              if cmp -s _work/tags.txt _prev_tags.txt; then
+                echo "No new releases — skipping build"
+                echo "no_change=true" >> $GITHUB_OUTPUT
+                exit 0
+              fi
+            else
+              echo "No previous tags.txt (first deploy or Pages not ready)"
+            fi
+          fi
+          echo "no_change=false" >> $GITHUB_OUTPUT
 
           # Build upstream map for rewriting: local basename -> absolute URL
           echo '{}' > _work/upstream-map-x86_64.json
@@ -112,6 +138,7 @@ jobs:
           cat _work/upstream-map-aarch64.json
 
       - name: Build repodata for x86_64
+        if: steps.fetch.outputs.no_change != 'true'
         run: |
           set -euo pipefail
           REPO=_work/repo/fedora/45/x86_64
@@ -125,6 +152,7 @@ jobs:
           ls -lh _site/fedora/45/x86_64/repodata/
 
       - name: Build repodata for aarch64
+        if: steps.fetch.outputs.no_change != 'true'
         run: |
           set -euo pipefail
           REPO=_work/repo/fedora/45/aarch64
@@ -139,6 +167,7 @@ jobs:
           ls -lh _site/fedora/45/aarch64/repodata/
 
       - name: Publish .repo file to Pages
+        if: steps.fetch.outputs.no_change != 'true'
         run: |
           set -euo pipefail
           # Derive Pages URL from actual Pages html_url (handles custom domains like odyssey4.me)
@@ -154,12 +183,15 @@ jobs:
           echo "Pages baseurl: $BASEURL"
           sed "s|https://REPLACE_ME.github.io/opencode-dnf|${BASEURL}|g" opencode.repo > _site/opencode.repo
           cp README.md _site/ 2>/dev/null || true
+          # Publish current tags for next run's change detection
+          cp _work/tags.txt _site/tags.txt
           cat > _site/index.html <<HTML
           <html><body>
           <h1>opencode DNF repo</h1>
           <p>Base URL: \${BASEURL}/fedora/\$releasever/\$basearch</p>
           <ul>
             <li><a href="opencode.repo">opencode.repo</a></li>
+            <li><a href="tags.txt">tags.txt</a></li>
             <li><a href="fedora/45/x86_64/repodata/repomd.xml">fedora/45/x86_64/repodata/repomd.xml</a></li>
             <li><a href="fedora/45/aarch64/repodata/repomd.xml">fedora/45/aarch64/repodata/repomd.xml</a></li>
           </ul>
@@ -171,6 +203,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Upload Pages artifact
+        if: steps.fetch.outputs.no_change != 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -178,8 +211,8 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
-    # Only deploy from main, not from PR branches
-    if: github.ref == 'refs/heads/main'
+    # Only deploy from main and when there is actually new content
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.no_change != 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

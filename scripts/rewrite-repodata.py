@@ -151,7 +151,6 @@ def rewrite_primary(repo_dir: Path, upstream_map: dict):
     print(f"rewrote {changed} location hrefs in {primary_path}")
 
     # Recompute repomd.xml entries for the changed file
-    # Find all data entries and update checksum/size for matching href
     repomd_tree = ET.parse(repomd)
     repomd_root = repomd_tree.getroot()
     for data in repomd_root.findall(f"{{{REPO_NS}}}data"):
@@ -159,23 +158,49 @@ def rewrite_primary(repo_dir: Path, upstream_map: dict):
         if loc is None:
             continue
         href = loc.get("href")
-        # href is relative to repo_dir, e.g. repodata/<hash>-primary.xml.gz
         target = repo_dir / href
         if target.exists():
-            # Update checksum and size
-            new_sha = sha256_file(target)
-            new_size = target.stat().st_size
-            # open-checksum is sha256, checksum is sha256
-            for tag in ["checksum", "open-checksum", "size", "open-size"]:
+            # For zstd, open-* is uncompressed; for gzip, same logic
+            comp_sha = sha256_file(target)
+            comp_size = target.stat().st_size
+            # Decompress to get open values
+            try:
+                import gzip as _gz
+
+                open_data = _gz.decompress(target.read_bytes())
+                open_sha = hashlib.sha256(open_data).hexdigest()
+                open_size = len(open_data)
+            except Exception:
+                try:
+                    import subprocess
+
+                    result = subprocess.run(
+                        ["zstd", "-dc", str(target)], capture_output=True, check=True
+                    )
+                    open_data = result.stdout
+                    open_sha = hashlib.sha256(open_data).hexdigest()
+                    open_size = len(open_data)
+                except Exception:
+                    # Fallback: treat as compressed
+                    open_sha = comp_sha
+                    open_size = comp_size
+
+            for tag in ["checksum", "size"]:
                 el = data.find(f"{{{REPO_NS}}}{tag}")
-                if el is None:
-                    # open-* may be absent
-                    continue
-                if "checksum" in tag:
-                    el.text = new_sha
-                    el.set("type", "sha256")
-                else:
-                    el.text = str(new_size)
+                if el is not None:
+                    if "checksum" in tag:
+                        el.text = comp_sha
+                        el.set("type", "sha256")
+                    else:
+                        el.text = str(comp_size)
+            for tag in ["open-checksum", "open-size"]:
+                el = data.find(f"{{{REPO_NS}}}{tag}")
+                if el is not None:
+                    if "checksum" in tag:
+                        el.text = open_sha
+                        el.set("type", "sha256")
+                    else:
+                        el.text = str(open_size)
 
     # Also recompress timestamp? Keep existing revision.
     repomd_tree.write(repomd, encoding="utf-8", xml_declaration=True)

@@ -38,17 +38,19 @@ Edit `.github/workflows/sync.yml` env:
 
 ## Local validation (same as CI)
 
-Clone and run what CI does — no GitHub needed:
+Clone and run what CI does — no GitHub needed. **Assumes Fedora workstation with podman** (the dev environment this repo targets; dnf is expected to exist). CI uses the same assumption via `registry.fedoraproject.org/fedora:45`, not Docker Hub or Quay.
+
+Prerequisites (auto-installed if missing): `createrepo_c`, `zstd`, `python3`, `curl`, `gh` (for fetch), `podman` (fallback if `dnf` not present locally).
 
 ```bash
 git clone https://github.com/odyssey4me/opencode-dnf && cd opencode-dnf
 make lint          # py_compile + actionlint (if installed)
 make build         # KEEP_VERSIONS=1 by default; KEEP_VERSIONS=10 make build for full
-make test          # build + dnf makecache/list via local dnf or Fedora container
+make test          # build + dnf makecache/list via local dnf or podman Fedora container
 make serve         # python http.server on _site/
 ```
 
-CI (`.github/workflows/ci.yml`) calls the same `scripts/fetch-upstream.py` and `scripts/build-repodata.sh` then `test-dnf` in `registry.fedoraproject.org/fedora:45` — local `make` is identical.
+CI (`.github/workflows/ci.yml`) calls the same `scripts/fetch-upstream.py` and `scripts/build-repodata.sh` then `test-dnf` in `registry.fedoraproject.org/fedora:45` — local `make` is identical. No Docker required; Quay is not used.
 
 ## Files
 

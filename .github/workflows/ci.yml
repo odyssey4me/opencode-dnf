@@ -56,11 +56,46 @@ jobs:
       - name: Verify published repodata (main only)
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
-          # After a successful sync deploy, the Pages artifact should be reachable
-          # This check runs on main pushes, not PRs, and tolerates 404 during first deploy
           sleep 5
           PAGES_URL=$(gh api repos/${{ github.repository }}/pages --jq '.html_url' 2>/dev/null || echo "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/")
           echo "Checking $PAGES_URL"
           curl -sfL "${PAGES_URL}opencode.repo" | head -5 || echo "opencode.repo not yet deployed (expected on first run)"
         env:
           GH_TOKEN: ${{ github.token }}
+
+  test-dnf:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    container:
+      image: registry.fedoraproject.org/fedora:45
+      options: --add-host=host.docker.internal:host-gateway
+    steps:
+      - name: Install deps
+        run: dnf install -y createrepo_c zstd python3 curl gh findutils
+      - uses: actions/checkout@v4
+      - name: Build repodata (KEEP_VERSIONS=1 for speed)
+        run: |
+          set -euo pipefail
+          mkdir -p _work/repo/fedora/45/x86_64 _site/fedora/45/x86_64
+          # Reuse sync fetch logic but only latest release to keep PR CI fast
+          export KEEP_VERSIONS=1 UPSTREAM_OWNER=anomalyco UPSTREAM_REPO=opencode
+          gh api "repos/${UPSTREAM_OWNER}/${UPSTREAM_REPO}/releases?per_page=${KEEP_VERSIONS}" --jq '.[0].tag_name' | tee _work/tag.txt
+          ver=$(cat _work/tag.txt | sed 's/^v//')
+          url="https://github.com/${UPSTREAM_OWNER}/${UPSTREAM_REPO}/releases/download/v${ver}/opencode-desktop-linux-x86_64.rpm"
+          dest="_work/repo/fedora/45/x86_64/opencode-${ver}-1.x86_64.rpm"
+          echo "Downloading $url -> $dest"
+          curl -L -o "$dest" "$url"
+          echo "{\"$(basename $dest)\": \"$url\"}" > _work/upstream-map.json
+          createrepo_c _work/repo/fedora/45/x86_64
+          python3 scripts/rewrite-repodata.py --repo-dir _work/repo/fedora/45/x86_64 --upstream-map _work/upstream-map.json
+          cp -a _work/repo/fedora/45/x86_64/repodata _site/fedora/45/x86_64/
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Serve and validate with dnf
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8000 --directory _site &
+          sleep 2
+          dnf --repofrompath=test,http://host.docker.internal:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 --setopt=test.repo_gpgcheck=0 makecache
+          dnf --repofrompath=test,http://host.docker.internal:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 list available | grep -q opencode
+          echo "DNF integration test passed"

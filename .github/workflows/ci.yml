@@ -82,13 +82,16 @@ jobs:
       - name: Serve and validate with dnf
         run: |
           set -euo pipefail
+          echo "Primary content:"
+          zstd -dc _site/fedora/45/x86_64/repodata/*primary* | grep -E '<name>|<version' | head -10
           python3 -m http.server 8000 --directory _site &
           sleep 2
-          dnf --repofrompath=test,http://127.0.0.1:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 --setopt=test.repo_gpgcheck=0 makecache
-          dnf --repofrompath=test,http://127.0.0.1:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 list available > /tmp/dnf-list.txt
+          dnf --repofrompath=test,http://127.0.0.1:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 --setopt=test.repo_gpgcheck=0 makecache --refresh
+          dnf --repofrompath=test,http://127.0.0.1:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 repoquery --available --qf '%{name} %{version} %{arch} %{repoid}' | tee /tmp/dnf-list.txt
           if ! grep -q opencode /tmp/dnf-list.txt; then
             echo "opencode not found in test repo"
             cat /tmp/dnf-list.txt
+            dnf --repofrompath=test,http://127.0.0.1:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 list --available -v | head -20
             exit 1
           fi
           echo "DNF integration test passed"

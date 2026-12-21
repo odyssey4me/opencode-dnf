@@ -48,127 +48,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p _work/repo/fedora/45/x86_64
-          mkdir -p _work/repo/fedora/45/aarch64
-          mkdir -p _site/fedora/45/x86_64
-          mkdir -p _site/fedora/45/aarch64
-
-          # Query GitHub API for releases (sorted newest first). Keep KEEP_VERSIONS.
-          echo "Fetching releases..."
-          gh api "repos/${UPSTREAM_OWNER}/${UPSTREAM_REPO}/releases?per_page=${KEEP_VERSIONS}" \
-            --jq '.[] | "\(.tag_name) \(.published_at)"' | tee _work/tags.txt
-          echo "Tags:"
-          cat _work/tags.txt
-
-          # Only skip on scheduled runs when upstream hasn't changed.
-          # Pushes (repo changes) always publish, even if upstream tags are unchanged.
+          mkdir -p _work/repo/fedora/45/x86_64 _work/repo/fedora/45/aarch64
+          mkdir -p _site/fedora/45/x86_64 _site/fedora/45/aarch64
+          python3 scripts/fetch-upstream.py --keep "${KEEP_VERSIONS}" --work-dir _work
+          # Only skip on scheduled runs when upstream hasn't changed
           if [ "${{ github.event_name }}" = "schedule" ]; then
             PAGES_URL=$(gh api "repos/${{ github.repository }}/pages" --jq '.html_url' 2>/dev/null || echo "")
             if [ -n "$PAGES_URL" ]; then
               BASEURL=$(echo "$PAGES_URL" | sed 's|http://|https://|' | sed 's|/$||')
               PREV_TAGS_URL="${BASEURL}/tags.txt"
               echo "Checking previous tags at $PREV_TAGS_URL"
-              if curl -sfL "$PREV_TAGS_URL" -o _prev_tags.txt 2>/dev/null; then
-                echo "Previous tags:"
-                cat _prev_tags.txt
-                if cmp -s _work/tags.txt _prev_tags.txt; then
-                  echo "No new releases — skipping build (scheduled run)"
-                  echo "no_change=true" >> "$GITHUB_OUTPUT"
-                  exit 0
-                fi
-              else
-                echo "No previous tags.txt (first deploy or Pages not ready)"
+              if curl -sfL "$PREV_TAGS_URL" -o _prev_tags.txt 2>/dev/null && cmp -s _work/tags.txt _prev_tags.txt; then
+                echo "No new releases — skipping build (scheduled run)"
+                echo "no_change=true" >> "$GITHUB_OUTPUT"
+                exit 0
               fi
             fi
           else
-            echo "Event is ${{ github.event_name }} — always publishing (repo change or manual dispatch)"
+            echo "Event is ${{ github.event_name }} — always publishing"
           fi
           echo "no_change=false" >> "$GITHUB_OUTPUT"
 
-          # Build upstream map for rewriting: local basename -> absolute URL
-          echo '{}' > _work/upstream-map-x86_64.json
-          echo '{}' > _work/upstream-map-aarch64.json
-          python3 << 'PY'
-          import json, subprocess, os, pathlib, shlex, sys, re
-
-          keep = int(os.environ["KEEP_VERSIONS"])
-          owner = os.environ["UPSTREAM_OWNER"]
-          repo = os.environ["UPSTREAM_REPO"]
-          upstream_map_x86 = {}
-          upstream_map_aarch = {}
-
-          import subprocess as sp
-          import json as js
-
-          # Use gh api to get structured release data
-          out = sp.check_output(
-              ["gh", "api", f"repos/{owner}/{repo}/releases?per_page={keep}"],
-              text=True
-          )
-          releases = js.loads(out)
-
-          for rel in releases:
-              tag = rel["tag_name"]  # e.g. v2.6.6
-              ver = tag.lstrip("v")
-              for asset in rel.get("assets", []):
-                  name = asset["name"]
-                  url = asset["browser_download_url"]
-                  # x86_64 RPM
-                  if name == "opencode-desktop-linux-x86_64.rpm":
-                      # Rename to versioned filename so multiple versions coexist
-                      local = f"opencode-{ver}-1.x86_64.rpm"
-                      dest = f"_work/repo/fedora/45/x86_64/{local}"
-                      print(f"downloading {tag} x86_64 -> {local}")
-                      sp.check_call(["curl", "-L", "-o", dest, url])
-                      upstream_map_x86[local] = url
-                      # Also copy a non-versioned symlink target for debugging
-                  elif name == "opencode-desktop-linux-aarch64.rpm":
-                      local = f"opencode-{ver}-1.aarch64.rpm"
-                      dest = f"_work/repo/fedora/45/aarch64/{local}"
-                      print(f"downloading {tag} aarch64 -> {local}")
-                      sp.check_call(["curl", "-L", "-o", dest, url])
-                      upstream_map_aarch[local] = url
-
-          with open("_work/upstream-map-x86_64.json", "w") as f:
-              js.dump(upstream_map_x86, f, indent=2)
-          with open("_work/upstream-map-aarch64.json", "w") as f:
-              js.dump(upstream_map_aarch, f, indent=2)
-          print(f"x86_64: {len(upstream_map_x86)} packages")
-          print(f"aarch64: {len(upstream_map_aarch)} packages")
-          PY
-
-          echo "Upstream maps:"
-          cat _work/upstream-map-x86_64.json
-          cat _work/upstream-map-aarch64.json
-
       - name: Build repodata for x86_64
         if: steps.fetch.outputs.no_change != 'true'
-        run: |
-          set -euo pipefail
-          REPO=_work/repo/fedora/45/x86_64
-          ls -lh "$REPO"
-          createrepo_c "$REPO"
-          python3 scripts/rewrite-repodata.py --repo-dir "$REPO" --upstream-map _work/upstream-map-x86_64.json
-          # Deploy only repodata to Pages site (no RPMs)
-          mkdir -p _site/fedora/45/x86_64
-          cp -a "$REPO/repodata" _site/fedora/45/x86_64/
-          echo "x86_64 repodata:"
-          ls -lh _site/fedora/45/x86_64/repodata/
+        run: scripts/build-repodata.sh x86_64 _work _site
 
       - name: Build repodata for aarch64
         if: steps.fetch.outputs.no_change != 'true'
-        run: |
-          set -euo pipefail
-          REPO=_work/repo/fedora/45/aarch64
-          if [ -z "$(ls -A "$REPO" 2>/dev/null)" ]; then
-            echo "No aarch64 RPMs fetched, skipping"
-            exit 0
-          fi
-          createrepo_c "$REPO"
-          python3 scripts/rewrite-repodata.py --repo-dir "$REPO" --upstream-map _work/upstream-map-aarch64.json
-          mkdir -p _site/fedora/45/aarch64
-          cp -a "$REPO/repodata" _site/fedora/45/aarch64/
-          ls -lh _site/fedora/45/aarch64/repodata/
+        run: scripts/build-repodata.sh aarch64 _work _site
 
       - name: Publish .repo file to Pages
         if: steps.fetch.outputs.no_change != 'true'

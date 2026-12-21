@@ -34,7 +34,7 @@ Disable the built-in updater so it doesn't fight DNF — for example, in `~/.ope
 
 Verify: `dnf repolist | grep opencode`, `dnf list opencode --showduplicates`
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for dev validation and [SECURITY.md](SECURITY.md) for signing.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for dev validation.
 
 ## Configuration
 
@@ -66,10 +66,6 @@ CI (`.github/workflows/ci.yml`) calls the same `scripts/fetch-upstream.py` and `
 - `.github/workflows/sync.yml` — scheduled sync + Pages deploy (calls same scripts)
 - `.github/workflows/ci.yml` — PR checks: lint + dry-run + DNF integration test in Fedora container
 - `opencode.repo` — template `.repo` file served from Pages (also at repo root for `curl`)
-
-## Security
-
-No signing by default (`gpgcheck=0`). Upstream RPMs are published unsigned, so this repo does not re-sign them.
 
 ## Why not just point a .repo at upstream?
 

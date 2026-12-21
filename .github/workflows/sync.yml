@@ -208,7 +208,7 @@ jobs:
 
       - name: Upload Pages artifact
         if: steps.fetch.outputs.no_change != 'true'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 

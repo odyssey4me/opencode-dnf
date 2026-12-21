@@ -75,20 +75,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build repodata (KEEP_VERSIONS=1 for speed)
         run: |
-          set -euo pipefail
-          mkdir -p _work/repo/fedora/45/x86_64 _site/fedora/45/x86_64
-          # Reuse sync fetch logic but only latest release to keep PR CI fast
-          export KEEP_VERSIONS=1 UPSTREAM_OWNER=anomalyco UPSTREAM_REPO=opencode
-          gh api "repos/${UPSTREAM_OWNER}/${UPSTREAM_REPO}/releases?per_page=${KEEP_VERSIONS}" --jq '.[0].tag_name' | tee _work/tag.txt
-          ver="$(cat _work/tag.txt | sed 's/^v//')"
-          url="https://github.com/${UPSTREAM_OWNER}/${UPSTREAM_REPO}/releases/download/v${ver}/opencode-desktop-linux-x86_64.rpm"
-          dest="_work/repo/fedora/45/x86_64/opencode-${ver}-1.x86_64.rpm"
-          echo "Downloading $url -> $dest"
-          curl -L -o "$dest" "$url"
-          printf '{"%s": "%s"}\n' "$(basename "$dest")" "$url" > _work/upstream-map.json
-          createrepo_c _work/repo/fedora/45/x86_64
-          python3 scripts/rewrite-repodata.py --repo-dir _work/repo/fedora/45/x86_64 --upstream-map _work/upstream-map.json
-          cp -a _work/repo/fedora/45/x86_64/repodata _site/fedora/45/x86_64/
+          KEEP_VERSIONS=1 python3 scripts/fetch-upstream.py --keep 1 --work-dir _work
+          scripts/build-repodata.sh x86_64 _work _site
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Serve and validate with dnf

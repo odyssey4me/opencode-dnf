@@ -97,8 +97,10 @@ jobs:
           python3 -m http.server 8000 --directory _site &
           sleep 2
           dnf --repofrompath=test,http://host.docker.internal:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 --setopt=test.repo_gpgcheck=0 makecache
-          if ! dnf --repofrompath=test,http://host.docker.internal:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 list available | grep -q opencode; then
+          dnf --repofrompath=test,http://host.docker.internal:8000/fedora/45/x86_64 --setopt=test.gpgcheck=0 list available > /tmp/dnf-list.txt
+          if ! grep -q opencode /tmp/dnf-list.txt; then
             echo "opencode not found in test repo"
+            cat /tmp/dnf-list.txt
             exit 1
           fi
           echo "DNF integration test passed"

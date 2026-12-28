@@ -72,7 +72,7 @@ jobs:
     steps:
       - name: Install deps
         run: dnf install -y createrepo_c zstd python3 curl gh findutils
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build repodata (KEEP_VERSIONS=1 for speed)
         run: |
           KEEP_VERSIONS=1 python3 scripts/fetch-upstream.py --keep 1 --work-dir _work
